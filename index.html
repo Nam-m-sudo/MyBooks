@@ -173,8 +173,8 @@ function home() {
     return h('a', { className: 'shelfcard', href: '#' + l }, art, h('div', { className: 'board' }),
       h('div', { className: 'row' }, h('h2', {}, LISTS[l]), h('span', {}, count(books.filter((b) => b.l === l).length))));
   };
-  const tbr = books.filter((b) => b.l === 'tbr').length, bought = books.filter((b) => b.l === 'bought').length, waiting = tbr + bought;
-  return [h('main', { className: 'home' }, h('div', {}, h('h1', {}, 'MyBooks'), waiting ? h('p', { className: 'total' }, count(waiting) + ' waiting: ' + bought + ' purchased, ' + tbr + ' to be read') : ''), card('tbr'), card('bought'), card('read'),
+  const tbr = books.filter((b) => b.l === 'tbr').length, bought = books.filter((b) => b.l === 'bought' || b.l === 'read').length;
+  return [h('main', { className: 'home' }, h('div', {}, h('h1', {}, 'MyBooks'), books.length ? h('p', { className: 'total' }, bought + ' purchased, ' + tbr + ' to be read') : ''), card('tbr'), card('bought'), card('read'),
       h('div', { className: 'part' }, h('h2', {}, 'Keep my books safe'), h('p', {}, backupLine()),
         h('div', { className: 'two', style: 'width:100%' }, h('button', { className: 'soft', onclick: backup }, 'Backup'), h('button', { className: 'soft', onclick: () => $('restore').click() }, 'Restore')))),
     h('div', { className: 'bar' }, h('div', {}, h('button', { className: 'main', onclick: () => openAdd('tbr') }, 'Add a book')))];
@@ -342,6 +342,12 @@ function isEnglish(text) {
   const w = String(text || '').toLowerCase().match(/\p{L}[\p{L}\p{M}]*/gu) || [];
   const en = w.filter((x) => EN.has(x)).length, other = w.filter((x) => OTHER.has(x)).length;
   return w.length > 0 && en > other && en / w.length > 0.1;
+}
+// only clearly Spanish, French and similar text is looked up again; anything unsure is kept
+function isClearlyOther(text) {
+  const w = String(text || '').toLowerCase().match(/\p{L}[\p{L}\p{M}]*/gu) || [];
+  const en = w.filter((x) => EN.has(x)).length, other = w.filter((x) => OTHER.has(x)).length;
+  return w.length > 11 && other > en && other / w.length > 0.15;
 }
 const FOREIGN = /\b(spanish|french|german|italian|portuguese|dutch) (edition|version)\b|edici[o\u00f3]n (en )?espa|en espa[n\u00f1]ol|\u00e9dition fran|deutsche ausgabe|edizione italiana/i;
 const isForeign = (title, text) => FOREIGN.test(title || '') || (String(text || '').length > 60 && !isEnglish(text));
@@ -579,7 +585,7 @@ function summaryPart(b) {
     box.replaceChildren(head(), t, h('button', { className: 'main', onclick: () => { b.sum = t.value.trim(); b.own = true; save(); b.sum ? show() : write('No summary yet.'); } }, 'Save summary'));
     t.focus();
   };
-  if (b.sum && (b.own || isEnglish(b.sum))) show();
+  if (b.sum && (b.own || !isClearlyOther(b.sum))) show();
   else {
     box.replaceChildren(head(), h('p', {}, 'Looking for the summary...'));
     summaryFor(b).then((s) => { if (b.own) return; if (s) { b.sum = s; save(); show(); } else { write('No English summary found for this book.'); if (b.sum) box.append(h('button', { className: 'plain', onclick: show }, 'Show the one in another language')); } }, () => write('The summary needs internet the first time. Try again in a moment.'));
@@ -647,6 +653,13 @@ function openBook(b, picked) {
 }
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').close(); });
 $('sheet').addEventListener('close', () => document.body.append($('toast')));
+// if MyBooks is open twice, the other copy picks up each change instead of overwriting it
+addEventListener('storage', (e) => {
+  if (e.key !== KEY || !e.newValue) return;
+  try { const next = JSON.parse(e.newValue); if (!Array.isArray(next)) return; books = next; } catch (x) { return; }
+  if ($('sheet').open) $('sheet').close();
+  if (page() !== 'add' && page() !== 'many') draw();
+});
 addEventListener('hashchange', () => { view.q = ''; view.open.clear(); if ($('sheet').open) $('sheet').close(); draw(); scrollTo(0, 0); });
 draw();
 </script>

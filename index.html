@@ -89,6 +89,7 @@ dialog #toast{bottom:auto;top:20px}
 .nowcard .bookbtn{width:84px}.nowcard .bookbtn .cover{border-radius:4px;color:var(--ink)}
 .nowcard h3{font-size:25px;margin:2px 0 6px;overflow-wrap:anywhere}.nowcard p{font-size:15px}
 .nowcard .prog{margin:6px 0;background:color-mix(in srgb,var(--ti) 22%,transparent)}.nowcard .prog i{background:var(--ti)}
+.nowcard{position:relative}.nowcard .off{position:absolute;top:2px;right:2px;width:44px;height:44px;min-height:0;padding:0;border:0;background:none;color:inherit;display:grid;place-items:center;opacity:.8}.nowcard .off:hover{opacity:1}.nowcard .off svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}.nowcard .gen{padding-right:26px}
 .nowcard .main{grid-column:1/-1;background:var(--tn);color:var(--tm)}
 .nowcard :focus-visible,.timer :focus-visible{outline-color:currentColor}
 body.timing{background:var(--tg)}
@@ -1442,15 +1443,25 @@ function timerPage() {
       : h('div', {}, btn('main', on ? 'Pause reading' : 'Resume reading', () => { if (b.run) { hold(b); save(); draw(); } else runClock(b); }),
         btn('soft', 'Stop reading', () => stopReading(b)), btn('soft', 'Start again', () => startAgain(b)))))];
 }
+// the small x on a card: the book leaves Reading now but keeps its place in Purchased TBR, its page and its time
+function offButton(b) {
+  const x = h('button', { className: 'off', type: 'button', title: 'Take off Reading now', 'aria-label': 'Take ' + b.t + ' off Reading now', onclick: () => {
+    hold(b); const old = { spent: b.spent, sess: b.sess };
+    settle(b); b.reading = false; save(); draw();
+    toast('Taken off Reading now. It is still in Purchased TBR.', () => { if (!books.includes(b) || b.l !== 'bought') return; if (!b.reading) Object.assign(b, old); b.reading = true; save(); draw(); });
+  } });
+  x.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg>';
+  return x;
+}
 function nowPart() {
   const now = books.filter((b) => b.reading && b.l === 'bought').sort((x, y) => (y.run ? 1 : 0) - (x.run ? 1 : 0));
   if (!now.length) return '';
   return h('div', { className: 'now' }, h('h2', {}, 'Reading now'), now.map((b) => {
     const bar = h('i', {}); bar.style.width = b.pages ? Math.min(100, 100 * (b.at || 0) / b.pages) + '%' : '0';
     return h('div', { className: 'nowcard', style: paint(theme(b)) }, h('button', { className: 'bookbtn', 'aria-label': 'Details of ' + b.t, onclick: () => openBook(b) }, cover(b)),
-      h('div', {}, h('p', {}, genreText(b)), h('h3', {}, b.t), h('p', {}, pagesText(b)), b.pages ? h('div', { className: 'prog' }, bar) : '',
+      h('div', {}, h('p', { className: 'gen' }, genreText(b) || '\u00a0'), h('h3', {}, b.t), h('p', {}, pagesText(b)), b.pages ? h('div', { className: 'prog' }, bar) : '',
         h('p', {}, b.run ? 'Timer is on: ' : 'Time spent: ', h('span', { 'data-spent': b.id }))),
-      h('button', { className: 'main', onclick: () => startReading(b) }, 'Continue reading'));
+      h('button', { className: 'main', onclick: () => startReading(b) }, 'Continue reading'), offButton(b));
   }));
 }
 function tick() {

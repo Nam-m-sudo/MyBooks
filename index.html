@@ -148,6 +148,50 @@ body.wide #app{max-width:900px}
 .heads{display:grid;padding:0 0 8px;font-weight:500}.heads span:first-child{grid-column:1/3}
 .line .cover{width:104px;grid-row:auto}.line .name,.line .kind{align-self:center}.line .by,.line .kind{font-size:16px}
 }
+.op{position:fixed;inset:0;z-index:5;overflow:hidden;background:var(--bg);display:grid;place-items:center;transition:opacity .6s}
+.op.bye{opacity:0;pointer-events:none}
+.op-in{width:100%;max-width:400px;padding:0 24px;position:relative;z-index:1}
+.op-stage{position:relative;height:330px;perspective:1300px}
+.op-shelf{position:absolute;left:0;right:0;bottom:40px}
+.op-row{display:flex;align-items:flex-end;justify-content:center;gap:4px;height:170px}
+.op-row i{display:block;border-radius:3px 3px 0 0;position:relative}
+.op-row i.b::after{content:'';position:absolute;left:0;right:0;bottom:18px;height:8px;background:var(--band)}
+.op-book{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}
+.op-book *{position:absolute}
+.op .face{left:0;top:-105px;width:144px;height:210px}
+.op-spine{left:0;top:-105px;width:36px;height:210px;transform-origin:0 50%;transform:rotateY(90deg);background:#567560;border-radius:2px}
+.op-spine::before,.op-spine::after{content:'';position:absolute;left:0;right:0;height:3px;background:#e4ecdf}
+.op-spine::before{top:26px}.op-spine::after{top:36px}
+.op-back{transform:translateZ(-36px);background:#4c6b54;border-radius:2px 7px 7px 2px;transition:none}
+.op-right{top:-100px;height:200px;width:138px;background:linear-gradient(90deg,#dfe6d9,#fcfefb 16%);border-radius:0 4px 4px 0;box-shadow:2px 0 0 #e6ece1,4px 1px 0 #d3dccf}
+.op .leaf{transform-style:preserve-3d;transform-origin:0 50%}
+.op .leaf>div{inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.op .leaf>div:last-child{transform:rotateY(180deg)}
+.op-front{background:#5f7d66;border-radius:2px 7px 7px 2px;display:grid;place-items:center}
+.op-front::before{content:'';position:absolute;inset:11px;border:1px solid #c7d6c2;border-radius:4px}
+.op-front b{position:static;font:500 29px/1 var(--serif);color:#f4f8f1}
+.op-inside{background:#4c6b54;border-radius:7px 2px 2px 7px}
+.op .page{top:-100px;height:200px;width:138px}
+.op .page>div{background:linear-gradient(90deg,#dfe6d9,#fcfefb 16%);border-radius:0 4px 4px 0}
+.op .page>div:last-child{background:linear-gradient(270deg,#dfe6d9,#fcfefb 16%);border-radius:4px 0 0 4px}
+.op .txt{left:22px;right:18px;top:30px;bottom:26px;background:repeating-linear-gradient(#d3dccf 0 2px,transparent 2px 14px)}
+.op-say{text-align:center;display:grid;gap:10px;justify-items:center}
+.op-say h1{font-size:42px}
+.op-say p{margin:0 0 10px;font-size:17px;max-width:280px;text-wrap:balance}.op-say .small{margin:0;max-width:300px}
+.op-say .main{max-width:300px}
+.op-say .plain{padding:0 20px}
+.flutter{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none}
+.flutter svg{position:absolute;overflow:visible;left:-20px;top:-20px;width:40px;height:40px}
+.op .wing{transform-origin:20px 20px;animation:flap var(--f) ease-in-out infinite alternate}
+@keyframes flap{from{transform:scaleX(1)}to{transform:scaleX(.28)}}
+@media(max-height:639px){.op-stage{height:196px}.op-shelf{bottom:4px}}
+@media(min-height:640px) and (max-height:760px){.op-stage{height:270px}}
+@media(max-height:760px){.op-say{gap:6px}.op-say h1{font-size:36px}.op-say p{margin-bottom:4px}}
+@media(prefers-reduced-motion:reduce){.op .wing{animation:none}}
+.small{font-size:14px}
+.hello{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px}
+.signin{border:1px solid var(--line);background:var(--card);border-radius:22px;min-height:44px;padding:0 16px;font-size:15px;white-space:nowrap}
+.me{width:44px;height:44px;border-radius:50%;border:0;background:var(--accent);color:#fff;font:600 24px/1 var(--serif);padding:0}
 </style>
 </head>
 <body>
@@ -171,9 +215,33 @@ let books;
 try { books = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* first visit */ }
 if (!Array.isArray(books)) books = []; // a new reader starts with an empty library
 let canSave = true;
+// what the syncing remembers: each book as it was when this device and the online copy last agreed
+const SYNC = KEY + '-sync';
+const fresh = () => ({ uid: '', on: false, name: '', mail: '', at: 0, base: {}, gone: {}, pics: {} });
+let S = fresh();
+function loadSync() { try { const x = JSON.parse(localStorage.getItem(SYNC)); S = x && typeof x === 'object' ? { ...fresh(), ...x } : fresh(); } catch (e) { S = fresh(); } }
+loadSync();
+{ // a book that is missing without having been removed by the reader comes back from the online copy
+  const here = new Set(books.map((b) => b.id));
+  for (const id of Object.keys(S.base)) if (S.base[id] && !here.has(id) && !S.gone[id]) delete S.base[id];
+}
+// the list and the syncing notes are always written together
+function store() {
+  let old = null;
+  try {
+    if (S.uid) { old = localStorage.getItem(SYNC); localStorage.setItem(SYNC, JSON.stringify(S)); }
+    localStorage.setItem(KEY, JSON.stringify(books));
+  } catch (e) {
+    try { if (S.uid) { if (old === null) localStorage.removeItem(SYNC); else localStorage.setItem(SYNC, old); } } catch (x) { /* full */ }
+    if (canSave) toast('Your changes could not be saved in this browser.'); canSave = false;
+  }
+}
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(books)); }
-  catch (e) { if (canSave) toast('Your changes could not be saved in this browser.'); canSave = false; }
+  if (S.uid) {
+    const here = new Set(books.map((b) => b.id));
+    for (const id of Object.keys(S.base)) { if (here.has(id)) delete S.gone[id]; else if (S.base[id]) S.gone[id] = 1; }
+  }
+  store(); soon();
 }
 
 /* ---- helpers ---- */
@@ -192,6 +260,7 @@ const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0
 const same = (a, b) => norm(a.t) === norm(b.t) && norm(a.a).split(' ').pop() === norm(b.a).split(' ').pop();
 const count = (n) => n + (n === 1 ? ' book' : ' books');
 const link = (c) => {
+  if (String(c).startsWith('own@')) return ''; // a cover photo that is still on its way
   const s = String(c), i = s.indexOf(':'), kind = s.slice(0, i), n = s.slice(i + 1);
   if (kind === 'photo') return PHOTOS[n];
   if (kind === 'own') return n.startsWith('data:image/') ? n : '';
@@ -203,11 +272,12 @@ const link = (c) => {
 function cover(b) {
   const box = h('span', { className: 'cover' });
   const plain = () => box.replaceChildren(h('span', {}, b.t));
-  if (b.c) box.append(h('img', { alt: 'Cover of ' + b.t, loading: 'lazy', onerror: plain, src: link(b.c) })); else plain();
+  if (b.c && link(b.c)) box.append(h('img', { alt: 'Cover of ' + b.t, loading: 'lazy', onerror: plain, src: link(b.c) })); else plain();
   return box;
 }
 let toastTimer;
 function toast(text, undo) {
+  if (opening.on) { opening.later = [text, undo]; return; }
   clearTimeout(toastTimer);
   const t = $('toast');
   t.replaceChildren(h('span', {}, text), undo ? h('button', { onclick: () => { undo(); t.hidden = true; } }, 'Undo') : '');
@@ -400,7 +470,7 @@ function home() {
       h('div', { className: 'row' }, h('h2', {}, LISTS[l]), h('span', {}, count(books.filter((b) => b.l === l).length))));
   };
   const tbr = books.filter((b) => b.l === 'tbr').length, bought = books.filter((b) => b.l === 'bought' || b.l === 'read').length;
-  return [h('main', { className: 'home' }, h('div', {}, h('h1', {}, 'MyBooks'), books.length ? h('p', { className: 'total' }, bought + ' purchased, ' + tbr + ' to be read') : ''), nowPart(), card('tbr'), card('bought'), card('read'),
+  return [h('main', { className: 'home' }, h('div', {}, h('div', { className: 'hello' }, h('h1', {}, 'MyBooks'), account()), books.length ? h('p', { className: 'total' }, bought + ' purchased, ' + tbr + ' to be read') : ''), nowPart(), card('tbr'), card('bought'), card('read'),
       h('div', { className: 'part' }, h('h2', {}, 'Keep my books safe'), h('p', {}, backupLine()),
         h('div', { className: 'two', style: 'width:100%' }, h('button', { className: 'soft', onclick: backup }, 'Backup'), h('button', { className: 'soft', onclick: () => $('restore').click() }, 'Restore')))),
     h('div', { className: 'bar' }, h('div', {}, h('button', { className: 'main', onclick: () => openAdd('tbr') }, 'Add a book')))];
@@ -470,14 +540,27 @@ async function backup() {
 function readBackup(text) {
   const d = JSON.parse(text);
   if (!d || d.app !== 'MyBooks' || !Array.isArray(d.books)) throw new Error('not a backup');
-  const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', ms = (v) => Number.isFinite(v) && v > 0 && v < 8e15 ? v : 0, seen = new Set();
+  const seen = new Set();
   return d.books.filter((b) => b && typeof b.t === 'string' && b.t && LISTS[b.l]).map((b, i) => {
-    let id = str(b.id, 60) || 'r' + i; while (seen.has(id)) id += 'x'; seen.add(id);
-    return { id, t: str(b.t, 300), a: str(b.a, 300) || 'Unknown author', g: GENRES.includes(b.g) ? b.g : 'Not sorted yet', l: b.l, c: typeof b.c === 'number' ? String(b.c) : str(b.c, 900000), after: str(b.after, 300), sum: str(b.sum, 20000), own: b.own === true, notes: str(b.notes, 5000),
+    let id = (typeof b.id === 'string' ? b.id.slice(0, 60) : '') || 'r' + i; while (seen.has(id)) id += 'x'; seen.add(id);
+    return { id, ...tidy(b) };
+  });
+}
+function tidy(b) {
+  const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', ms = (v) => Number.isFinite(v) && v > 0 && v < 8e15 ? v : 0;
+  return { t: str(b.t, 300), a: str(b.a, 300) || 'Unknown author', g: GENRES.includes(b.g) ? b.g : 'Not sorted yet', l: b.l, c: typeof b.c === 'number' ? String(b.c) : str(b.c, 900000), after: str(b.after, 300), sum: str(b.sum, 20000), own: b.own === true, notes: str(b.notes, 5000),
       stars: Math.min(5, Math.max(0, Math.round(+b.stars || 0))), pages: +b.pages || '', at: +b.at || '', reading: b.reading === true, want: b.want === true,
       spent: ms(b.spent), sess: ms(b.sess), run: 0, began: ms(b.began), done: ms(b.done),
       gs: Array.isArray(b.gs) ? b.gs.filter((x) => typeof x === 'string' && x).slice(0, 5).map((x) => x.slice(0, 60)) : [], gown: b.gown === true };
-  });
+}
+// with an account, a backup is added to the list, because replacing it would remove books from every device
+function addBack(list) {
+  for (const n of list) {
+    const b = books.find((x) => x.id === n.id && same(x, n)) || books.find((x) => same(x, n));
+    if (!b) { while (books.some((x) => x.id === n.id)) n.id += 'x'; books.push(n); continue; }
+    const L = fields(b), N = fields(n), M = merge(null, L, N);
+    putInto(b, L, M); if (M.c === N.c && N.c !== L.c) b.c = n.c;
+  }
 }
 $('restore').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = '';
@@ -486,8 +569,8 @@ $('restore').addEventListener('change', async (e) => {
   try { next = readBackup(await f.text()); if (!next.length) throw new Error('empty'); } catch (x) { return toast('That is not a MyBooks backup file.'); }
   const s = $('sheet'); s.className = '';
   s.replaceChildren(h('div', { className: 'sheet', style: 'padding-top:28px' }, h('h3', {}, 'Restore this backup?'),
-    h('p', {}, 'It has ' + count(next.length) + '. It will replace the ' + count(books.length) + ' on this device.'),
-    h('button', { className: 'main', onclick: () => { const old = books; books = next; save(); s.close(); draw(); saveCovers(); findGenres(); toast('Restored ' + count(next.length), () => { books = old; save(); draw(); }); } }, 'Restore'),
+    h('p', {}, 'It has ' + count(next.length) + (S.uid ? '. They will be added to your list, and nothing will be removed.' : '. It will replace the ' + count(books.length) + ' on this device.')),
+    h('button', { className: 'main', onclick: () => { const old = S.uid ? JSON.parse(JSON.stringify(books)) : books; if (S.uid) addBack(next); else books = next; save(); s.close(); draw(); saveCovers(); findGenres(); toast('Restored ' + count(next.length), () => { books = old; save(); draw(); }); } }, 'Restore'),
     h('button', { className: 'soft', onclick: () => s.close() }, 'Cancel')));
   s.showModal();
 });
@@ -506,6 +589,262 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => setTimeout(saveCovers, 3000)).catch(() => {});
   navigator.storage?.persist?.().catch(() => {});
 }
+
+/* ---- syncing with a Google account ---- */
+// Everything stays on the device; signing in also keeps a copy online and joins changes from the person's other devices.
+const FIRE = { apiKey: 'AIzaSyDH_FhTXkhOuXy09_JEcMB3i8oxWQUHCsc', authDomain: 'mybooks-2bd72.firebaseapp.com', projectId: 'mybooks-2bd72', storageBucket: 'mybooks-2bd72.firebasestorage.app', messagingSenderId: '874421343070', appId: '1:874421343070:web:cc845b449c0d70cd49f5cf' };
+const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/firebase-';
+const FIELDS = ['t', 'a', 'g', 'l', 'c', 'after', 'sum', 'own', 'notes', 'stars', 'pages', 'at', 'reading', 'want', 'spent', 'began', 'done', 'gs', 'gown'];
+const cloud = { user: null, ready: false, busy: false, again: false, late: null, state: '', stop: null, timer: 0, wait: 0 };
+function hash(s) { // a short fingerprint of a text
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+const shelfNo = (id) => parseInt(hash(id).slice(-4), 36) % 8;
+const photoId = (c) => 'own@' + hash(c);
+const blank = (v) => !v || v === 'Not sorted yet' || (Array.isArray(v) && !v.length);
+const alike = (x, y) => (blank(x) && blank(y)) || JSON.stringify(x) === JSON.stringify(y);
+// what is synced of a book; the running clock and the current sitting stay on the device
+function fields(b) {
+  const t = tidy(b), o = {};
+  if (t.c.startsWith('own:')) t.c = photoId(b.c);
+  for (const f of FIELDS) o[f] = t[f];
+  return o;
+}
+const pack = (o, extra) => JSON.stringify({ ...extra, ...Object.fromEntries(FIELDS.filter((f) => !blank(o[f])).map((f) => [f, o[f]])) });
+const canon = (b) => pack(fields(b));
+function unpack(s) { try { const o = JSON.parse(s); return o && typeof o.t === 'string' && o.t && LISTS[o.l] ? o : null; } catch (e) { return null; } }
+// fields that a newer version of MyBooks may have added are kept
+const extras = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !FIELDS.includes(k)));
+const joinText = (x, y) => x.includes(y) ? x : y.includes(x) ? y : x + '\n\n' + y;
+
+// B = the book when both sides last agreed (or null), L = this device, R = online. Nothing a person wrote is dropped.
+function merge(B, L, R) {
+  const M = {}, pickOne = (l, r) => blank(l) ? r : blank(r) ? l : B ? l : r;
+  for (const f of FIELDS) {
+    const l = L[f], r = R[f], b = B && B[f];
+    if (alike(l, r)) M[f] = l;
+    else if (B && alike(l, b)) M[f] = r;
+    else if (B && alike(r, b)) M[f] = l;
+    else if (blank(l) || blank(r)) M[f] = pickOne(l, r);
+    else if (f === 'notes') M[f] = joinText(r, l);
+    else if (f === 'sum') M[f] = L.own && R.own ? joinText(r, l) : L.own ? l : R.own ? r : pickOne(l, r);
+    else if (f === 'spent') M[f] = B ? Math.max(l, r, l + r - (b || 0)) : Math.max(l, r);
+    else if (f === 'at' || f === 'done') M[f] = Math.max(l, r);
+    else if (f === 'began') M[f] = Math.min(l, r);
+    else if (f === 'l') M[f] = ['tbr', 'bought', 'read'].find((x, i, all) => i === Math.max(all.indexOf(l), all.indexOf(r)));
+    else if (f === 'c') M[f] = r.startsWith('own@') && !l.startsWith('own@') ? r : l.startsWith('own@') && !r.startsWith('own@') ? l : pickOne(l, r);
+    else M[f] = pickOne(l, r);
+  }
+  // a genre list and its timer look belong together
+  const kind = (o) => o && [o.g, o.gs || [], !!o.gown], from = alike(kind(L), kind(R)) ? L : B && alike(kind(L), kind(B)) ? R : B && alike(kind(R), kind(B)) ? L
+    : !!L.gown !== !!R.gown ? (L.gown ? L : R) : blank(L.gs) !== blank(R.gs) ? (blank(L.gs) ? R : L) : blank(L.g) ? R : B ? L : R;
+  M.g = from.g; M.gs = from.gs; M.gown = from.gown;
+  if (M.l !== 'bought') M.reading = false;
+  if (M.l !== 'read') M.done = 0;
+  return M;
+}
+function putInto(b, L, M) {
+  let changed = false;
+  for (const f of FIELDS) if (!alike(L[f], M[f])) { b[f] = Array.isArray(M[f]) ? [...M[f]] : M[f]; changed = true; }
+  if (b.run && (b.l !== 'bought' || !b.reading)) settle(b);
+  return changed;
+}
+// takes in the online copy of one book; true when this device's list changed
+function absorb(id, r, sent) {
+  const had = S.base[id];
+  if (r === had && !sent) return false;
+  let b = books.find((x) => x.id === id);
+  if (!r) {
+    S.base[id] = ''; delete S.gone[id];
+    if (!sent && b && had && canon(b) === pack(tidy(unpack(had) || {}))) { books = books.filter((x) => x !== b); return true; }
+    return false;
+  }
+  const raw = unpack(r);
+  if (!raw) return false;
+  const R = tidy(raw);
+  S.base[id] = r;
+  if (sent && !b) { S.gone[id] = 1; return false; }
+  delete S.gone[id];
+  if (!b) {
+    b = books.find((x) => !S.base[x.id] && !x.run && same(x, R));
+    if (!b) { books.push({ ...R, id, sess: 0, run: 0 }); return true; }
+    b.id = id;
+  }
+  const B = sent || (had && unpack(had) ? tidy(unpack(had)) : null), L = fields(b);
+  return putInto(b, L, merge(B, L, R));
+}
+const unsent = () => {
+  const ids = Object.keys(S.gone);
+  for (const b of books) { const base = S.base[b.id], o = base && unpack(base); if (!o || canon(b) !== pack(tidy(o))) ids.push(b.id); }
+  return ids;
+};
+
+function soon(ms = 1200) {
+  if (!cloud.user || !cloud.ready) return;
+  clearTimeout(cloud.timer); cloud.timer = setTimeout(push, ms);
+}
+function refresh() {
+  const p = page(), el = document.activeElement;
+  if (p === 'add' || p === 'many' || (p === 'timer' && timed()) || (el && $('app').contains(el) && /INPUT|TEXTAREA|SELECT/.test(el.tagName))) return;
+  const y = scrollY; draw(); scrollTo(0, y);
+}
+async function push() {
+  const f = cloud.f, user = cloud.user;
+  if (!user || !cloud.ready) return;
+  if (cloud.busy) { cloud.again = true; return; }
+  const ids = unsent();
+  if (!ids.length) { done(); return; }
+  cloud.busy = true; cloud.state = 'busy';
+  let fail = null, changed = false;
+  try {
+    for (const b of books) { // own cover photos are kept one by one, because they are big
+      if (!ids.includes(b.id) || !String(b.c).startsWith('own:data:image/')) continue;
+      const p = hash(b.c);
+      if (S.pics[p]) continue;
+      await f.setDoc(f.doc(f.db, 'people', user.uid, 'pics', p), { c: b.c });
+      S.pics[p] = 1;
+    }
+    const shelves = new Map();
+    for (const id of ids) { const n = shelfNo(id); shelves.set(n, [...(shelves.get(n) || []), id]); }
+    for (const [n, list] of shelves) {
+      const ref = f.doc(f.db, 'people', user.uid, 'shelf', String(n));
+      const got = await f.runTransaction(f.db, async (tx) => {
+        const online = ((await tx.get(ref)).data() || {}).b || {}, out = {}, got = [];
+        for (const id of list) {
+          const r = online['k' + id], had = S.base[id], b = books.find((x) => x.id === id), o = r && unpack(r);
+          if (!b) {
+            if (!S.gone[id]) continue;
+            if (o && r !== had) { got.push([id, r]); continue; } // changed on another device meanwhile, so it stays
+            if (r) out['k' + id] = '';
+            got.push([id, '', {}]); continue;
+          }
+          const L = fields(b), M = o && r !== had ? merge(had && unpack(had) ? tidy(unpack(had)) : null, L, tidy(o)) : L;
+          out['k' + id] = pack(M, extras(o)); got.push([id, out['k' + id], L]);
+        }
+        if (Object.keys(out).length) tx.set(ref, { b: out }, { merge: true });
+        return got;
+      });
+      if (cloud.user !== user) return;
+      for (const [id, r, sent] of got) changed = absorb(id, r, sent) || changed;
+      store();
+    }
+  } catch (e) { fail = e; } finally { cloud.busy = false; }
+  if (cloud.user !== user) return;
+  if (changed) { refresh(); getPhotos(); }
+  if (cloud.late) { const q = cloud.late; cloud.late = null; take(q); }
+  if (fail) {
+    cloud.state = 'wait'; cloud.again = false;
+    cloud.wait = Math.min(600000, (cloud.wait || 15000) * 2); clearTimeout(cloud.timer); cloud.timer = setTimeout(push, cloud.wait);
+    return;
+  }
+  cloud.wait = 0;
+  if (cloud.again || unsent().length) { cloud.again = false; soon(); } else done();
+}
+function done() { cloud.state = 'ok'; S.at = Date.now(); store(); }
+function take(q) {
+  if (q.metadata.fromCache) return;
+  if (cloud.busy) { cloud.late = q; return; }
+  const first = !cloud.ready;
+  let changed = false;
+  q.forEach((d) => { for (const [k, r] of Object.entries(d.data().b || {})) if (typeof r === 'string') changed = absorb(k.slice(1), r) || changed; });
+  cloud.ready = true; store();
+  if (changed) { refresh(); findGenres(); saveCovers(); }
+  getPhotos();
+  if (unsent().length) soon(first ? 0 : 1200); else done();
+}
+let fetching = false;
+async function getPhotos() {
+  if (fetching || !cloud.user) return;
+  fetching = true;
+  try {
+    for (const want of [...new Set(books.map((b) => String(b.c)).filter((c) => c.startsWith('own@')))]) {
+      const c = ((await cloud.f.getDoc(cloud.f.doc(cloud.f.db, 'people', cloud.user.uid, 'pics', want.slice(4)))).data() || {}).c;
+      if (typeof c !== 'string' || photoId(c) !== want) continue;
+      const mine = books.filter((b) => b.c === want);
+      mine.forEach((b) => { b.c = c; }); S.pics[want.slice(4)] = 1;
+      if (mine.length) { store(); refresh(); }
+    }
+  } catch (e) { /* next time */ } finally { fetching = false; }
+}
+
+let loading = null;
+function loadAuth() {
+  return loading = loading || (async () => {
+    const [app, auth] = await Promise.all([import(SDK + 'app.js'), import(SDK + 'auth.js')]);
+    const a = app.initializeApp(FIRE), au = auth.getAuth(a);
+    cloud.auth = { ...auth, app: a, au };
+    auth.onAuthStateChanged(au, whoIs);
+  })().catch((e) => { loading = null; throw e; });
+}
+async function whoIs(user) {
+  if (!user) { if (cloud.user || S.on) { unlink(); S.on = false; store(); refresh(); } return; }
+  if (cloud.user && cloud.user.uid === user.uid) return;
+  if (S.uid && S.uid !== user.uid && books.length && !(await whose(user))) { cloud.auth.signOut(cloud.auth.au); return; }
+  if (S.uid !== user.uid) { S = { ...fresh(), uid: user.uid }; }
+  S.on = true; S.name = user.displayName || ''; S.mail = user.email || '';
+  cloud.user = user; cloud.ready = false; cloud.state = 'busy'; store(); refresh();
+  openStore(user);
+}
+async function openStore(user) {
+  try {
+    if (!cloud.f) { const m = await import(SDK + 'firestore.js'); cloud.f = { ...m, db: m.getFirestore(cloud.auth.app) }; }
+    if (cloud.user !== user) return;
+    if (cloud.stop) cloud.stop();
+    cloud.stop = cloud.f.onSnapshot(cloud.f.collection(cloud.f.db, 'people', user.uid, 'shelf'), { includeMetadataChanges: true }, (q) => { if (cloud.user === user) take(q); }, () => { cloud.stop = null; cloud.state = 'wait'; });
+  } catch (e) { cloud.state = 'wait'; }
+}
+function unlink() {
+  if (cloud.stop) cloud.stop();
+  clearTimeout(cloud.timer);
+  Object.assign(cloud, { user: null, ready: false, late: null, stop: null, again: false, state: '' });
+}
+// the books here were synced with another account: ask before mixing two people's lists
+function whose(user) {
+  return new Promise((answer) => {
+    let said = false; const s = $('sheet'), end = (v) => { said = true; s.close(); answer(v); };
+    popup(h('h3', {}, 'Whose books are these?'), h('p', {}, 'The ' + count(books.length) + ' on this device ' + (books.length === 1 ? 'belongs' : 'belong') + ' to ' + (S.mail || 'another account') + '. You are signing in as ' + user.email + '.'),
+      h('button', { className: 'main', onclick: () => {
+        try { localStorage.setItem(KEY + '-of-' + S.uid, JSON.stringify({ books, S })); } catch (e) { toast('There is no room on this device to keep both lists.'); return end(false); }
+        let mine = null; try { mine = JSON.parse(localStorage.getItem(KEY + '-of-' + user.uid)); } catch (e) { /* none */ }
+        books = mine && Array.isArray(mine.books) ? mine.books : []; S = mine && mine.S ? { ...fresh(), ...mine.S } : { ...fresh(), uid: user.uid }; store(); draw(); end(true);
+      } }, 'Show only my books'),
+      h('button', { className: 'soft', onclick: () => { S = { ...fresh(), uid: user.uid }; store(); end(true); } }, 'Add them to my account'),
+      h('button', { className: 'soft', onclick: () => end(false) }, 'Cancel'));
+    s.addEventListener('close', () => { if (!said) answer(false); }, { once: true });
+  });
+}
+async function signIn(say = toast) {
+  if (navigator.onLine === false) { say('You are offline. Connect to the internet to sign in.'); return false; }
+  try {
+    if (!cloud.auth) await loadAuth();
+    const a = cloud.auth, g = new a.GoogleAuthProvider();
+    g.setCustomParameters({ prompt: 'select_account' });
+    await a.signInWithPopup(a.au, g);
+    return true;
+  } catch (e) {
+    const c = (e && e.code) || '';
+    if (/popup-closed|cancelled-popup/.test(c)) return false;
+    say(/popup-blocked/.test(c) ? 'The sign-in window was blocked. Please tap once more.' : 'Signing in did not work. Check your internet and try again.');
+    return false;
+  }
+}
+const syncLine = () => cloud.state === 'busy' || (!cloud.state && navigator.onLine !== false) ? 'Syncing now...' : (cloud.state === 'ok' && navigator.onLine !== false ? 'Your books are synced. ' : 'Waiting for the internet. Your changes are safe on this device. ') + (S.at ? 'Last synced ' + new Date(S.at).toLocaleString(undefined, { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }) + '.' : '');
+function account() {
+  if (!S.on) return h('button', { className: 'signin', onclick: () => signIn() }, 'Sign in with Google');
+  return h('button', { className: 'me', 'aria-label': 'My account', onclick: () => popup(h('h3', {}, S.name || 'My account'), h('p', {}, S.mail), h('p', {}, syncLine()),
+    h('button', { className: 'main', onclick: () => $('sheet').close() }, 'Done'),
+    h('button', { className: 'soft', onclick: async () => { $('sheet').close(); const a = cloud.auth; unlink(); S.on = false; store(); draw(); toast('Signed out. Your books are still on this device.'); if (!a) await loadAuth().catch(() => {}); if (cloud.auth) cloud.auth.signOut(cloud.auth.au); } }, 'Sign out')) }, (S.name || S.mail || '?').trim().charAt(0).toUpperCase());
+}
+function wake() {
+  if (navigator.onLine === false || document.hidden) return;
+  if (!cloud.auth) { loadAuth().catch(() => {}); return; }
+  if (cloud.user && !cloud.stop) openStore(cloud.user); else if (cloud.user && cloud.state !== 'ok') soon(300);
+}
+addEventListener('online', wake);
+document.addEventListener('visibilitychange', wake);
 
 /* ---- finding and adding books ---- */
 const wordsOf = (q) => norm(q).split(/\s+/).filter((w) => w && w !== 'by');
@@ -1054,12 +1393,65 @@ $('sheet').addEventListener('close', () => { if (!$('sheet').open) document.body
 // if MyBooks is open twice, the other copy picks up each change instead of overwriting it
 addEventListener('storage', (e) => {
   if (e.key !== KEY || !e.newValue) return;
-  try { const next = JSON.parse(e.newValue); if (!Array.isArray(next)) return; books = next; } catch (x) { return; }
+  try { const next = JSON.parse(e.newValue); if (!Array.isArray(next)) return; books = next; loadSync(); } catch (x) { return; }
   if ($('sheet').open) $('sheet').close();
   if (page() !== 'add' && page() !== 'many') draw();
 });
 addEventListener('hashchange', () => { view.q = ''; if ($('sheet').open) $('sheet').close(); draw(); scrollTo(0, 0); });
-draw(); checkClosed(); findGenres();
+/* ---- the opening ---- */
+const WINGS = ['#a9c0a6', '#b9cadb', '#c9b8d8', '#e6d6ae', '#7f9f86', '#fcfefb'];
+// where each butterfly settles (share of the screen from the centre), size, tilt
+const SPOTS = [[-.36, -.40, .95, -24], [.34, -.43, 1.15, 18], [-.14, -.33, .6, 10], [.41, -.24, .7, 32], [-.43, -.19, .75, -34], [.14, -.37, .5, -12], [-.41, .07, .55, -18], [.42, .05, .6, 22], [-.44, .46, .7, -20], [.44, .46, .8, 26]];
+function butterfly(c) {
+  const w = `<path d="M20 19C23 8 32 2 38 5c3 5-3 14-18 15z" fill="${c}"/><path d="M20 21c9-1 15 3 13 9-3 6-11 3-13-7z" fill="${c}" opacity=".78"/><path d="M21 19C26 13 31 9 36 7M21 22c4 2 7 4 10 7" stroke="#2f3d33" stroke-opacity=".28" stroke-width=".7" fill="none"/>`;
+  const e = c === '#fcfefb' ? ' stroke="#b4c6b1" stroke-width=".7"' : '';
+  return `<svg viewBox="0 0 40 40" aria-hidden="true"><g class="wing"${e}>${w}</g><g transform="matrix(-1 0 0 1 40 0)"><g class="wing"${e}>${w}</g></g><path d="M20 14v13" stroke="#2f3d33" stroke-width="1.5" stroke-linecap="round"/><path d="M20 14c-.6-3-2-5-4-6M20 14c.6-3 2-5 4-6" stroke="#2f3d33" stroke-width=".6" fill="none" stroke-linecap="round"/></svg>`;
+}
+function opening() {
+  const nav = performance.getEntriesByType('navigation')[0], calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (location.hash.length > 1 || document.wasDiscarded || (nav && nav.type === 'reload') || !Element.prototype.animate) return;
+  let asked = 0; try { asked = +localStorage.getItem(KEY + '-asked') || 0; } catch (e) { /* ask */ }
+  const ask = !S.on && navigator.onLine !== false && !(Date.now() - asked < 7 * 864e5);
+  if (calm && !ask) return;
+  const bk = (w, t, c, b) => `<i${b ? ' class="b"' : ''} style="width:${w}px;height:${t}px;background:${c};--band:${b || ''}"></i>`, txt = '<div class="txt"></div>', leaf = `<div class="leaf page"><div>${txt}</div><div>${txt}</div></div>`;
+  const op = h('div', { className: 'op', role: 'dialog', 'aria-label': 'Welcome to MyBooks' });
+  op.innerHTML = `<div class="op-in"><div class="op-stage" aria-hidden="true"><div class="op-shelf"><div class="op-row">${bk(24, 122, '#a9c0a6')}${bk(30, 104, '#b9cadb', '#fcfefb')}${bk(22, 136, '#fcfefb', '#c9b8d8')}${bk(28, 116, '#c9b8d8')}<i class="gap" style="width:25px;height:140px"></i>${bk(32, 118, '#c7d3bf', '#5f7d66')}${bk(22, 132, '#e0d2b2')}${bk(28, 108, '#a9c0a6', '#fcfefb')}${bk(24, 126, '#b9cadb')}</div><div class="board"></div></div>
+   <div class="op-book"><div class="face op-back"></div><div class="op-spine"></div><div class="op-right">${txt}</div>${leaf}${leaf}<div class="leaf face"><div class="op-front"><b>MyBooks</b></div><div class="op-inside"></div></div></div></div></div>`;
+  const note = h('p', { className: 'small', role: 'status' });
+  const say = h('div', { className: 'op-say' }, h('h1', {}, 'Welcome to MyBooks'), ask ? [h('p', {}, 'Sign in to see your books on all your devices'),
+    h('button', { className: 'main', onclick: async () => { if (await signIn((t) => { note.textContent = t; })) bye(); } }, 'Sign in with Google'),
+    h('button', { className: 'plain', onclick: () => { try { localStorage.setItem(KEY + '-asked', String(Date.now())); } catch (e) { /* asks again */ } bye(); } }, 'Not now'), note] : '');
+  op.firstChild.append(say); $('app').inert = true; document.body.append(op); opening.on = true;
+  const q = (x) => op.querySelector(x), all = [];
+  let over = false, hold = 0;
+  const bye = () => { if (over) return; over = true; clearTimeout(hold); op.classList.add('bye'); $('app').inert = false; opening.on = false; setTimeout(() => op.remove(), 600); if (opening.later) { toast(...opening.later); opening.later = null; } };
+  const go = (el, k, o) => { const a = el.animate(k, { fill: 'both', easing: 'cubic-bezier(.45,.05,.3,1)', ...o }); all.push(a); return a; };
+  const st = q('.op-stage').getBoundingClientRect(), g = q('.gap').getBoundingClientRect();
+  const k = innerHeight < 640 ? .7 : 1, size = 2 / 3, x = g.right - st.left - st.width / 2, y = g.bottom - 70 - st.top - st.height / 2;
+  const at = (x, y, s, ry, rx = 0) => `translate3d(${x}px,${y}px,0) scale(${s}) rotateX(${rx}deg) rotateY(${ry}deg)`;
+  // off the shelf, turn to the cover, then open
+  go(q('.op-book'), [{ transform: at(x, y, size, 90), offset: 0 }, { transform: at(x, y - 62, size * 1.04, 90), offset: .28 }, { transform: at(-72 * k, -6, k, 0), offset: .66 }, { transform: at(0, -4, k, 0, 14), offset: 1 }], { duration: 2500, delay: 500 });
+  go(q('.op-shelf'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(26px)' }], { duration: 800, delay: 1250 });
+  go(q('.op-back'), [{ transform: 'translateZ(-36px)' }, { transform: 'translateZ(-3px)' }], { duration: 900, delay: 2150 });
+  go(q('.op-spine'), [{ opacity: 1 }, { opacity: 0 }], { duration: 250, delay: 2100 });
+  const lv = op.querySelectorAll('.leaf'), turn = (el, a, b, deg, duration, delay) => go(el, [{ transform: `translateZ(${a}px) rotateY(0)` }, { transform: `translateZ(${b}px) rotateY(${deg}deg)` }], { duration, delay });
+  turn(lv[2], 1.5, -3.5, -180, 1050, 2150); turn(lv[1], 1, -1, -179, 1050, 2400); turn(lv[0], .5, 0, -178, 1100, 2700);
+  const W = Math.min(innerWidth, 760), H = innerHeight, cy = st.top + st.height / 2 - H / 2;
+  SPOTS.forEach(([sx, sy, s, r], i) => {
+    const f = h('div', { className: 'flutter', style: '--f:' + (260 + i * 37 % 170) + 'ms' }); f.innerHTML = butterfly(WINGS[i % 6]); op.prepend(f);
+    const X = sx * W, Y = sy * H, t = (x, y, s, r) => `translate(${x}px,${y}px) scale(${s * 1.45}) rotate(${r}deg)`;
+    go(f, [{ transform: t(0, cy, .1, 0), opacity: 0 }, { opacity: 1, offset: .15 }, { transform: t(X * .35 + (i % 2 ? 34 : -34), (cy + Y) / 2 - 34, s * .8, -r), offset: .5 }, { transform: t(X, Y, s, r), opacity: 1 }], { duration: 2100 + i * 90, delay: 2650 + i * 90, easing: 'ease-out' });
+    if (!calm) f.firstChild.animate([{ transform: 'none' }, { transform: `translate(${i % 2 ? 9 : -9}px,-11px) rotate(7deg)` }, { transform: `translate(${i % 2 ? -6 : 7}px,6px) rotate(-5deg)` }, { transform: 'none' }], { duration: 5200 + i * 430, iterations: Infinity, easing: 'ease-in-out' });
+  });
+  [...say.children].forEach((e, i) => go(e, [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 700, delay: 3300 + i * 170, easing: 'ease-out' }));
+  if (!ask) hold = setTimeout(bye, 5600);
+  const end = () => all.forEach((a) => a.finish());
+  if (calm) end();
+  // a tap skips ahead; the buttons work once they can be seen
+  op.addEventListener('click', (e) => { const b = e.target.closest('button'); if (over || (b && +getComputedStyle(b).opacity > .4)) return; e.stopPropagation(); e.preventDefault(); if (ask) end(); else bye(); }, true);
+}
+
+draw(); opening(); checkClosed(); findGenres(); setTimeout(wake, 800);
 </script>
 </body>
 </html>

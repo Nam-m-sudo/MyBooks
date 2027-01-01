@@ -454,15 +454,18 @@ async function backup() {
   const name = 'MyBooks backup ' + day + '.json', text = JSON.stringify({ app: 'MyBooks', version: 1, books: books.map((b) => b.run ? { ...b, sess: sitting(b), run: 0 } : b) });
   const file = new File([text], name, { type: 'application/json' });
   const phone = matchMedia('(pointer: coarse)').matches;
+  let shared = false;
   try {
-    if (phone && navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });
-    else {
+    if (phone && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); shared = true; } catch (e) { if (e.name === 'AbortError') return; } // Android refuses to share this kind of file, so it is downloaded instead
+    }
+    if (!shared) {
       const a = h('a', { href: URL.createObjectURL(file), download: name });
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     }
-  } catch (e) { if (e.name !== 'AbortError') toast('The backup could not be made. Please try again.'); return; }
+  } catch (e) { toast('The backup could not be made. Please try again.'); return; }
   try { localStorage.setItem(KEY + '-backup', String(Date.now())); } catch (e) { /* only the date */ }
-  draw(); toast('Backup made with ' + count(books.length));
+  draw(); toast('Backup made with ' + count(books.length) + (shared ? '' : '. Look in Downloads.'));
 }
 function readBackup(text) {
   const d = JSON.parse(text);
